@@ -1,0 +1,263 @@
+<title>GraphRAG API Call Map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+  /* Layout: summary matrix first, then one block per endpoint: call table + sequence diagram */
+  :root {
+    --bg: #f6f7fb; --surface: #ffffff; --fg: #1b1f2a; --muted: #5b6275; --line: #dde1ec; --code-bg: #eef0f6;
+    --openai: #0f8a66; --openai-soft: #d8f1e8;
+    --pine: #2f6fdb; --pine-soft: #dbe7fb;
+    --local: #6b7280; --local-soft: #eceef2;
+    --display: "Space Grotesk", system-ui, sans-serif;
+    --body: "Inter", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #11141b; --surface: #181c26; --fg: #e6e9f2; --muted: #9aa2b8; --line: #2a3040; --code-bg: #212635;
+    --openai: #3fc79f; --openai-soft: #12352b; --pine: #6d9ef5; --pine-soft: #1a2a4a; --local: #a3aab9; --local-soft: #262b37;
+    color-scheme: dark } }
+  :root[data-theme="dark"] {
+    --bg: #11141b; --surface: #181c26; --fg: #e6e9f2; --muted: #9aa2b8; --line: #2a3040; --code-bg: #212635;
+    --openai: #3fc79f; --openai-soft: #12352b; --pine: #6d9ef5; --pine-soft: #1a2a4a; --local: #a3aab9; --local-soft: #262b37;
+    color-scheme: dark }
+
+  body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.6; }
+  main { max-width: 980px; margin: 0 auto; padding-block: 40px 64px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: flex; flex-direction: column; gap: 44px; }
+  h1, h2, h3 { font-family: var(--display); text-wrap: balance; line-height: 1.25; margin: 0; }
+  h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); }
+  h2 { font-size: 1.35rem; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  p { margin: 0; max-width: 70ch; }
+  .lead { font-size: 1.05rem; color: var(--muted); }
+  section { display: flex; flex-direction: column; gap: 14px; }
+  code { font-family: var(--mono); font-size: .85em; background: var(--code-bg); padding: 1px 6px; border-radius: 4px; overflow-wrap: anywhere; }
+  .method { font-family: var(--mono); font-size: .78rem; font-weight: 400; padding: 3px 8px; border-radius: 5px; background: var(--fg); color: var(--bg); letter-spacing: .04em; }
+  .path { font-family: var(--mono); font-size: 1.05rem; font-weight: 400; }
+  .tag { display: inline-block; font-size: .72rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .openai { background: var(--openai-soft); color: var(--openai); }
+  .pine { background: var(--pine-soft); color: var(--pine); }
+  .local { background: var(--local-soft); color: var(--local); }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; color: var(--muted); font-size: .9rem; }
+  .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font-family: var(--display); font-size: .85rem; color: var(--muted); }
+  td.num { font-variant-numeric: tabular-nums; font-weight: 600; text-align: center; }
+  .diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; overflow-x: auto; }
+  .diagram pre { margin: 0; display: flex; justify-content: center; }
+  .note { border-left: 3px solid var(--line); padding-left: 12px; color: var(--muted); font-size: .92rem; }
+  .total { font-weight: 600; }
+  details { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+  summary { cursor: pointer; font-weight: 600; }
+  summary:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+</style>
+
+<main>
+  <header style="display:flex;flex-direction:column;gap:12px">
+    <h1>Which external calls each endpoint makes</h1>
+    <p class="lead">Every request your API sends to OpenAI and Pinecone, endpoint by endpoint, in the order it happens. All OpenAI calls go through <code>app/services/llm.py</code>. All Pinecone calls go through <code>app/services/vector_store.py</code>.</p>
+    <div class="legend">
+      <span><span class="tag openai">OpenAI</span> paid per token</span>
+      <span><span class="tag pine">Pinecone</span> free plan</span>
+      <span><span class="tag local">Local</span> no network, no cost</span>
+    </div>
+  </header>
+
+  <section>
+    <h2>Summary</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Endpoint</th><th>OpenAI embeddings</th><th>OpenAI chat</th><th>Pinecone</th><th>What it costs you</th></tr></thead>
+        <tbody>
+          <tr><td><code>POST /api/v1/documents</code><br/><code>POST /api/v1/documents/text</code></td><td class="num">2</td><td class="num">1 per chunk</td><td class="num">2</td><td>The expensive one. One sample file = 3 chunks = 5 OpenAI calls.</td></tr>
+          <tr><td><code>POST /api/v1/query/rag</code></td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td>Cheap</td></tr>
+          <tr><td><code>POST /api/v1/query/graphrag</code></td><td class="num">1</td><td class="num">1</td><td class="num">2</td><td>Cheap, a slightly longer prompt than RAG</td></tr>
+          <tr><td><code>POST /api/v1/query/compare</code></td><td class="num">2</td><td class="num">2</td><td class="num">3</td><td>RAG + GraphRAG together</td></tr>
+          <tr><td><code>DELETE /api/v1/documents/{document_id}</code></td><td class="num">0–1</td><td class="num">0</td><td class="num">1–3</td><td>Almost free: only re-embeds entities shared with other documents</td></tr>
+          <tr><td><code>DELETE /api/v1/documents</code></td><td class="num">0</td><td class="num">0</td><td class="num">2</td><td>Free</td></tr>
+          <tr><td><code>GET /api/v1/documents</code>, <code>GET /api/v1/graph/stats</code>, <code>/graph/data</code>, <code>/graph/entities/{name}</code>, <code>GET /graph</code>, <code>GET /health</code></td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td>Free: they read the local graph only</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Embedding counts assume fewer than 100 chunks and 100 entities per document. The app sends embeddings and Pinecone upserts in batches of 100, so larger documents add one call per extra 100.</p>
+  </section>
+
+  <section>
+    <h2><span class="method">STARTUP</span><span class="path">uvicorn app.main:app</span></h2>
+    <p>Before any request arrives, the app connects to Pinecone so a wrong key fails right away (<code>app/main.py</code>, <code>lifespan</code>).</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>#</th><th>Provider</th><th>SDK call</th><th>What it does</th><th>Code</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><span class="tag pine">Pinecone</span></td><td><code>pc.has_index("graphrag-demo")</code></td><td>Does the index exist?</td><td><code>vector_store.py:44</code></td></tr>
+        <tr><td>2a</td><td><span class="tag pine">Pinecone</span></td><td><code>pc.create_index(dimension=1536, metric="cosine", aws/us-east-1)</code></td><td>Only the first time: creates the index</td><td><code>vector_store.py:46</code></td></tr>
+        <tr><td>2b</td><td><span class="tag pine">Pinecone</span></td><td><code>pc.describe_index("graphrag-demo")</code></td><td>Otherwise: checks the dimension is 1536</td><td><code>vector_store.py:54</code></td></tr>
+        <tr><td>3</td><td><span class="tag local">Local</span></td><td>read <code>data/graph.json</code></td><td>Loads the knowledge graph into memory</td><td><code>graph_store.py</code></td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">No OpenAI calls at startup.</p>
+  </section>
+
+  <section>
+    <h2><span class="method">POST</span><span class="path">/api/v1/documents</span></h2>
+    <p>Same for <code>/api/v1/documents/text</code>. Example: uploading <code>projects.md</code> (302 words → 3 chunks of up to 120 words). The code is in <code>app/services/ingestion.py</code>.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>#</th><th>Provider</th><th>SDK call</th><th>What is sent</th><th>Calls</th><th>Code</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><span class="tag local">Local</span></td><td><code>split_text()</code></td><td>Cuts the text into chunks</td><td class="num">0</td><td><code>chunking.py</code></td></tr>
+        <tr><td>2</td><td><span class="tag openai">OpenAI</span></td><td><code>embeddings.create</code><br/><code>text-embedding-3-small</code>, 1536 dims</td><td>The text of every chunk</td><td class="num">1</td><td><code>ingestion.py:132</code></td></tr>
+        <tr><td>3</td><td><span class="tag pine">Pinecone</span></td><td><code>index.upsert(namespace="chunks")</code></td><td>Chunk vectors + metadata: text, source, document id</td><td class="num">1</td><td><code>ingestion.py:141</code></td></tr>
+        <tr><td>4</td><td><span class="tag openai">OpenAI</span></td><td><code>chat.completions.create</code><br/><code>gpt-4o-mini</code>, JSON mode, temperature 0</td><td>The extraction prompt + one chunk. Returns entities and relationships as JSON.</td><td class="num">1 per chunk<br/>(3 here)</td><td><code>ingestion.py:146</code> → <code>extraction.py</code></td></tr>
+        <tr><td>5</td><td><span class="tag local">Local</span></td><td><code>graph.add_entity / add_relationship</code></td><td>Merges the results into the graph</td><td class="num">0</td><td><code>ingestion.py</code></td></tr>
+        <tr><td>6</td><td><span class="tag openai">OpenAI</span></td><td><code>embeddings.create</code></td><td>One text per entity: <em>"Kestrel (TECHNOLOGY): a time-series database…"</em></td><td class="num">1</td><td><code>ingestion.py:171</code></td></tr>
+        <tr><td>7</td><td><span class="tag pine">Pinecone</span></td><td><code>index.upsert(namespace="entities")</code></td><td>Entity vectors + metadata: key, name, type</td><td class="num">1</td><td><code>ingestion.py:180</code></td></tr>
+        <tr><td>8</td><td><span class="tag local">Local</span></td><td>write <code>data/graph.json</code></td><td>Saves the graph, then records the document in <code>data/documents.json</code></td><td class="num">0</td><td><code>ingestion.py:73</code></td></tr>
+        <tr><td colspan="4" class="total">Total for one sample file</td><td class="num">5 OpenAI<br/>2 Pinecone</td><td></td></tr>
+      </tbody>
+    </table></div>
+    <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+    participant API as FastAPI
+    participant OAI as OpenAI
+    participant PC as Pinecone
+    participant G as graph.json
+    API->>OAI: embeddings.create (all 3 chunks)
+    API->>PC: upsert to "chunks"
+    par up to 4 at a time
+        API->>OAI: chat.completions (extract chunk 1)
+        API->>OAI: chat.completions (extract chunk 2)
+        API->>OAI: chat.completions (extract chunk 3)
+    end
+    API->>G: add entities + relationships
+    API->>OAI: embeddings.create (all entities)
+    API->>PC: upsert to "entities"
+    API->>G: save
+    </pre></div>
+    <p class="note">Step 4 is why uploads are slow and are where most of the cost goes: one chat call per chunk. They run 4 at a time (<code>EXTRACTION_CONCURRENCY</code>). Plain RAG would only need steps 1 to 3.</p>
+  </section>
+
+  <section>
+    <h2><span class="method">POST</span><span class="path">/api/v1/query/rag</span></h2>
+    <p>Traditional RAG, in <code>app/rag/traditional.py</code>.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>#</th><th>Provider</th><th>SDK call</th><th>What is sent</th><th>Code</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><span class="tag openai">OpenAI</span></td><td><code>embeddings.create</code></td><td>The question</td><td><code>traditional.py:26</code></td></tr>
+        <tr><td>2</td><td><span class="tag pine">Pinecone</span></td><td><code>index.query(namespace="chunks", top_k=3, include_metadata=True)</code></td><td>The question vector. Returns the 3 most similar chunks with their text.</td><td><code>traditional.py:25</code></td></tr>
+        <tr><td>3</td><td><span class="tag openai">OpenAI</span></td><td><code>chat.completions.create</code> (<code>gpt-4o-mini</code>)</td><td>System prompt + the 3 chunks + the question</td><td><code>traditional.py:39</code></td></tr>
+        <tr><td colspan="3" class="total">Total</td><td colspan="2" class="total">2 OpenAI · 1 Pinecone</td></tr>
+      </tbody>
+    </table></div>
+    <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+    actor You
+    participant API as FastAPI
+    participant OAI as OpenAI
+    participant PC as Pinecone
+    You->>API: POST /query/rag
+    API->>OAI: 1. embeddings.create(question)
+    API->>PC: 2. query "chunks" top 3
+    API->>OAI: 3. chat.completions(chunks + question)
+    API-->>You: answer + sources
+    </pre></div>
+    <p class="note">If Pinecone returns no chunks, step 3 is skipped and the API answers "I couldn't find anything relevant".</p>
+  </section>
+
+  <section>
+    <h2><span class="method">POST</span><span class="path">/api/v1/query/graphrag</span></h2>
+    <p>GraphRAG, in <code>app/rag/graph_rag.py</code>. It has one more Pinecone call than RAG, plus a free local graph walk.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>#</th><th>Provider</th><th>SDK call</th><th>What is sent</th><th>Code</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><span class="tag openai">OpenAI</span></td><td><code>embeddings.create</code></td><td>The question</td><td><code>graph_rag.py:49</code></td></tr>
+        <tr><td>2</td><td><span class="tag pine">Pinecone</span></td><td><code>index.query(namespace="entities", top_k=3)</code></td><td>The question vector. Returns the 3 most similar <em>entities</em>, e.g. Project Atlas, Kestrel.</td><td><code>graph_rag.py:49</code></td></tr>
+        <tr><td>3</td><td><span class="tag local">Local</span></td><td><code>graph.neighborhood(hops=2)</code></td><td>Walks the graph: related entities, relationships, and which chunks they came from</td><td><code>graph_rag.py:53</code></td></tr>
+        <tr><td>4</td><td><span class="tag pine">Pinecone</span></td><td><code>index.fetch(ids=[…], namespace="chunks")</code></td><td>Up to 3 chunk ids. Gets their text by id; no similarity search.</td><td><code>graph_rag.py:74</code></td></tr>
+        <tr><td>5</td><td><span class="tag openai">OpenAI</span></td><td><code>chat.completions.create</code> (<code>gpt-4o-mini</code>)</td><td>System prompt + entities + relationships + the 3 chunks + the question</td><td><code>graph_rag.py:59</code></td></tr>
+        <tr><td colspan="3" class="total">Total</td><td colspan="2" class="total">2 OpenAI · 2 Pinecone</td></tr>
+      </tbody>
+    </table></div>
+    <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+    actor You
+    participant API as FastAPI
+    participant OAI as OpenAI
+    participant PC as Pinecone
+    participant G as Graph (memory)
+    You->>API: POST /query/graphrag
+    API->>OAI: 1. embeddings.create(question)
+    API->>PC: 2. query "entities" top 3
+    API->>G: 3. neighborhood, 2 hops (free)
+    API->>PC: 4. fetch chunk ids from "chunks"
+    API->>OAI: 5. chat.completions(graph facts + chunks + question)
+    API-->>You: answer + entities + relationships + sources
+    </pre></div>
+    <p class="note">If no entities match, steps 4 and 5 are skipped. If the graph walk finds no chunk ids, step 4 makes no network call.</p>
+  </section>
+
+  <section>
+    <h2><span class="method">POST</span><span class="path">/api/v1/query/compare</span></h2>
+    <p>Runs <code>/query/rag</code> and <code>/query/graphrag</code> at the same time, in parallel threads (<code>app/api/routes/query.py</code>). So it costs exactly both together: <strong>4 OpenAI calls</strong> (2 embeddings + 2 chats) and <strong>3 Pinecone calls</strong>.</p>
+    <p class="note">The question gets embedded twice, once per strategy. That's a simple optimization if you need one: embed once and pass the vector to both.</p>
+  </section>
+
+  <section>
+    <h2><span class="method">DELETE</span><span class="path">/api/v1/documents/{document_id}</span></h2>
+    <p>Deletes one document: its chunks, and only the graph facts that came from it. Get the id from <code>GET /api/v1/documents</code> or from the upload response. The code is <code>delete_document</code> in <code>app/services/ingestion.py</code>.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>#</th><th>Provider</th><th>SDK call</th><th>What it does</th><th>Calls</th><th>Code</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><span class="tag local">Local</span></td><td>look up <code>data/documents.json</code></td><td>Finds how many chunks the document has. Unknown id → 404.</td><td class="num">0</td><td><code>ingestion.py:99</code></td></tr>
+        <tr><td>2</td><td><span class="tag pine">Pinecone</span></td><td><code>index.delete(ids=[…], namespace="chunks")</code></td><td>Deletes the document's chunk vectors</td><td class="num">1</td><td><code>ingestion.py:104</code></td></tr>
+        <tr><td>3</td><td><span class="tag local">Local</span></td><td><code>graph.remove_chunks()</code></td><td>Removes every fact those chunks contributed. Entities with no facts left are deleted; shared ones stay.</td><td class="num">0</td><td><code>ingestion.py:106</code></td></tr>
+        <tr><td>4</td><td><span class="tag pine">Pinecone</span></td><td><code>index.delete(ids=[…], namespace="entities")</code></td><td>Deletes vectors of entities that disappeared</td><td class="num">0–1</td><td><code>ingestion.py:107</code></td></tr>
+        <tr><td>5</td><td><span class="tag openai">OpenAI</span></td><td><code>embeddings.create</code></td><td>Re-embeds shared entities, because their description changed</td><td class="num">0–1</td><td><code>ingestion.py:108</code></td></tr>
+        <tr><td>6</td><td><span class="tag pine">Pinecone</span></td><td><code>index.upsert(namespace="entities")</code></td><td>Stores those new entity vectors</td><td class="num">0–1</td><td><code>ingestion.py:108</code></td></tr>
+        <tr><td>7</td><td><span class="tag local">Local</span></td><td>write <code>graph.json</code> and <code>documents.json</code></td><td>Saves the graph and removes the document from the list</td><td class="num">0</td><td><code>ingestion.py:109</code></td></tr>
+        <tr><td colspan="4" class="total">Total</td><td class="num">0–1 OpenAI<br/>1–3 Pinecone</td><td></td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">Example: deleting <code>projects.md</code> removes "Project Atlas" completely, because no other file mentions it. "Kestrel" stays, because <code>people.md</code> also mentions it, but it loses the facts that came from <code>projects.md</code>. Steps 4 to 6 are skipped when there is nothing to remove or re-embed. No chat calls are needed: nothing is extracted again.</p>
+  </section>
+
+  <section>
+    <h2><span class="method">DELETE</span><span class="path">/api/v1/documents</span></h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>#</th><th>Provider</th><th>SDK call</th><th>Code</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><span class="tag pine">Pinecone</span></td><td><code>index.delete(delete_all=True, namespace="chunks")</code></td><td><code>ingestion.py:122</code></td></tr>
+        <tr><td>2</td><td><span class="tag pine">Pinecone</span></td><td><code>index.delete(delete_all=True, namespace="entities")</code></td><td><code>ingestion.py:123</code></td></tr>
+        <tr><td>3</td><td><span class="tag local">Local</span></td><td>empty the graph and save <code>data/graph.json</code></td><td><code>ingestion.py:124</code></td></tr>
+      </tbody>
+    </table></div>
+    <p class="note">The index itself is kept. Only its contents are deleted.</p>
+  </section>
+
+  <section>
+    <h2>Endpoints with no external calls</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Endpoint</th><th>What it reads</th></tr></thead>
+      <tbody>
+        <tr><td><code>GET /health</code></td><td>Nothing</td></tr>
+        <tr><td><code>GET /api/v1/documents</code></td><td>The document list in <code>data/documents.json</code></td></tr>
+        <tr><td><code>GET /api/v1/graph/stats</code></td><td>The graph in memory</td></tr>
+        <tr><td><code>GET /api/v1/graph/entities/{name}</code></td><td>The graph in memory</td></tr>
+        <tr><td><code>GET /api/v1/graph/data</code></td><td>The graph in memory</td></tr>
+        <tr><td><code>GET /graph</code></td><td>The HTML file <code>app/static/graph.html</code>. Your browser then downloads the vis-network library from unpkg.com, a public CDN. That isn't an AI provider and the server isn't involved.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <details>
+    <summary>Where the models and settings come from</summary>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px">
+      <p>All values are read from <code>.env</code> by <code>app/core/config.py</code>:</p>
+      <p><code>OPENAI_CHAT_MODEL=gpt-4o-mini</code>: used for extraction (upload) and answers (queries).<br/>
+      <code>OPENAI_EMBEDDING_MODEL=text-embedding-3-small</code> with <code>EMBEDDING_DIMENSION=1536</code>: used for chunks, entities and questions. They must all match, or the vectors can't be compared.<br/>
+      <code>TOP_K=3</code>: how many chunks (RAG) or entities and chunks (GraphRAG) are used.<br/>
+      <code>GRAPH_HOPS=2</code>: how far the free local graph walk goes.<br/>
+      <code>EXTRACTION_CONCURRENCY=4</code>: how many extraction calls run at once during upload.</p>
+    </div>
+  </details>
+</main>

@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knowledge Graph</title>
+<script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+<style>
+  :root {
+    --bg: #f5f6fa; --surface: #ffffff; --fg: #1b1f2a; --muted: #5d6478; --line: #dfe2eb; --edge: #b4bacb;
+    --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #10131a; --surface: #181c25; --fg: #e7eaf2; --muted: #98a0b5; --line: #2a3040; --edge: #4a5168; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font-family: var(--font); display: flex; flex-direction: column; }
+
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--surface); }
+  h1 { font-size: 1.15rem; margin: 0; }
+  #stats { color: var(--muted); font-size: .9rem; }
+  #search { margin-left: auto; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); min-width: 220px; font: inherit; }
+  #legend { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: .78rem; cursor: pointer; background: var(--bg); color: var(--fg); user-select: none; }
+  .chip.off { opacity: .35; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  #network { flex: 1; min-width: 0; }
+  aside { width: 340px; max-width: 45vw; border-left: 1px solid var(--line); background: var(--surface); padding: 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+  aside h2 { margin: 0; font-size: 1.2rem; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: .72rem; font-weight: 600; letter-spacing: .05em; color: #fff; }
+  .desc { line-height: 1.55; margin: 0; }
+  .muted { color: var(--muted); font-size: .9rem; line-height: 1.5; margin: 0; }
+  h3 { margin: 0; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+  li { padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: .88rem; line-height: 1.45; }
+  li button { all: unset; cursor: pointer; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+  li button:focus-visible { outline: 2px solid var(--fg); }
+  .arrow { color: var(--muted); }
+  #empty { margin: auto; text-align: center; color: var(--muted); }
+
+  @media (max-width: 700px) {
+    main { flex-direction: column; }
+    aside { width: 100%; max-width: none; border-left: 0; border-top: 1px solid var(--line); max-height: 40vh; }
+    #search { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Knowledge Graph</h1>
+  <span id="stats">Loading…</span>
+  <input id="search" list="names" placeholder="Search an entity…" aria-label="Search an entity">
+  <datalist id="names"></datalist>
+  <div id="legend" aria-label="Filter by type"></div>
+</header>
+<main>
+  <div id="network"></div>
+  <aside id="panel">
+    <h2>How to read this</h2>
+    <p class="muted">Each <strong>circle</strong> is an entity the LLM found in your documents. Each <strong>arrow</strong> is a relationship between two of them. Bigger circles have more connections.</p>
+    <p class="muted">Click a circle to see what is known about it and what it connects to. Hover an arrow to read the relationship. Click the type chips above to hide or show a type.</p>
+    <p class="muted">GraphRAG answers a question by starting at the entities that match it and following these arrows.</p>
+  </aside>
+</main>
+
+<script>
+const PALETTE = {
+  PERSON: "#e8871e", ORGANIZATION: "#3a74d9", TEAM: "#139e72", LOCATION: "#d64545",
+  PROJECT: "#8a55d6", PRODUCT: "#d64f9a", TECHNOLOGY: "#1596b5", EVENT: "#b8920f", CONCEPT: "#7d8597",
+};
+const colorFor = (type) => PALETTE[type] || PALETTE.CONCEPT;
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+const state = { network: null, nodes: null, edges: null, byId: new Map(), hiddenTypes: new Set() };
+
+fetch("/api/v1/graph/data")
+  .then((r) => { if (!r.ok) throw new Error(r.statusText); return r.json(); })
+  .then(render)
+  .catch((err) => showEmpty(`Could not load the graph (${err.message}). Is the API running?`));
+
+function render(data) {
+  document.getElementById("stats").textContent =
+    `${data.nodes.length} entities · ${data.edges.length} relationships`;
+  if (!data.nodes.length) {
+    showEmpty("The graph is empty. Upload documents with POST /api/v1/documents, then reload this page.");
+    return;
+  }
+
+  data.nodes.forEach((n) => state.byId.set(n.id, { ...n, out: [], in: [] }));
+  data.edges.forEach((e) => {
+    state.byId.get(e.source)?.out.push(e);
+    state.byId.get(e.target)?.in.push(e);
+  });
+
+  state.nodes = new vis.DataSet(data.nodes.map((n) => ({
+    id: n.id, label: n.name, value: n.connections + 1, title: `${n.name} · ${n.type}`,
+    color: nodeColor(n.type, 1), type: n.type,
+  })));
+  state.edges = new vis.DataSet(data.edges.map((e, i) => ({
+    id: i, from: e.source, to: e.target, title: e.description,
+  })));
+
+  state.network = new vis.Network(document.getElementById("network"), { nodes: state.nodes, edges: state.edges }, {
+    nodes: {
+      shape: "dot", scaling: { min: 10, max: 42, label: { enabled: true, min: 12, max: 20 } },
+      font: { color: css("--fg"), strokeWidth: 3, strokeColor: css("--bg") }, borderWidth: 2,
+    },
+    edges: {
+      arrows: { to: { enabled: true, scaleFactor: 0.6 } }, color: { color: css("--edge"), highlight: css("--fg") },
+      smooth: { type: "continuous" }, width: 1.2, hoverWidth: 2,
+    },
+    physics: { solver: "forceAtlas2Based", forceAtlas2Based: { gravitationalConstant: -60, springLength: 120 }, stabilization: { iterations: 300 } },
+    interaction: { hover: true, tooltipDelay: 120 },
+  });
+  state.network.once("stabilizationIterationsDone", () => state.network.setOptions({ physics: { enabled: false } }));
+  state.network.on("click", (p) => (p.nodes.length ? select(p.nodes[0]) : clearSelection()));
+
+  buildLegend(data.nodes);
+  buildSearch(data.nodes);
+}
+
+function nodeColor(type, alpha) {
+  const c = colorFor(type);
+  const faded = alpha < 1 ? c + "33" : c;
+  return { background: faded, border: faded, highlight: { background: c, border: css("--fg") }, hover: { background: c, border: css("--fg") } };
+}
+
+function select(id) {
+  const node = state.byId.get(id);
+  if (!node) return;
+  const neighbours = new Set([id, ...node.out.map((e) => e.target), ...node.in.map((e) => e.source)]);
+  state.nodes.update(state.nodes.get().map((n) => ({ id: n.id, color: nodeColor(n.type, neighbours.has(n.id) ? 1 : 0.2) })));
+  state.network.selectNodes([id]);
+  state.network.focus(id, { scale: 1.1, animation: { duration: 500 } });
+  showDetails(node);
+}
+
+function clearSelection() {
+  state.nodes.update(state.nodes.get().map((n) => ({ id: n.id, color: nodeColor(n.type, 1) })));
+}
+
+function showDetails(node) {
+  const panel = document.getElementById("panel");
+  panel.replaceChildren(
+    el("h2", node.name),
+    Object.assign(el("span", node.type), { className: "badge", style: `background:${colorFor(node.type)};width:fit-content` }),
+    Object.assign(el("p", node.description || "No description."), { className: "desc" }),
+    relationshipList(`Points to (${node.out.length})`, node.out, "target"),
+    relationshipList(`Pointed to by (${node.in.length})`, node.in, "source"),
+  );
+}
+
+function relationshipList(title, edges, otherEnd) {
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "display:flex;flex-direction:column;gap:8px";
+  wrap.append(el("h3", title));
+  if (!edges.length) { wrap.append(Object.assign(el("p", "None"), { className: "muted" })); return wrap; }
+  const list = document.createElement("ul");
+  edges.forEach((e) => {
+    const other = state.byId.get(e[otherEnd]);
+    const btn = el("button", other?.name ?? e[otherEnd]);
+    btn.addEventListener("click", () => select(e[otherEnd]));
+    const item = document.createElement("li");
+    item.append(Object.assign(el("span", otherEnd === "target" ? "→ " : "← "), { className: "arrow" }), btn, document.createElement("br"), e.description);
+    list.append(item);
+  });
+  wrap.append(list);
+  return wrap;
+}
+
+function buildLegend(nodes) {
+  const counts = nodes.reduce((acc, n) => ({ ...acc, [n.type]: (acc[n.type] || 0) + 1 }), {});
+  const legend = document.getElementById("legend");
+  Object.entries(counts).sort((a, b) => b[1] - a[1]).forEach(([type, count]) => {
+    const chip = el("button", `${type.toLowerCase()} · ${count}`);
+    chip.className = "chip";
+    chip.prepend(Object.assign(document.createElement("span"), { className: "dot", style: `background:${colorFor(type)}` }));
+    chip.addEventListener("click", () => toggleType(type, chip));
+    legend.append(chip);
+  });
+}
+
+function toggleType(type, chip) {
+  const hidden = !state.hiddenTypes.has(type);
+  if (hidden) state.hiddenTypes.add(type); else state.hiddenTypes.delete(type);
+  chip.classList.toggle("off", hidden);
+  state.nodes.update(state.nodes.get({ filter: (n) => n.type === type }).map((n) => ({ id: n.id, hidden })));
+}
+
+function buildSearch(nodes) {
+  const list = document.getElementById("names");
+  nodes.map((n) => n.name).sort().forEach((name) => list.append(Object.assign(document.createElement("option"), { value: name })));
+  document.getElementById("search").addEventListener("change", (ev) => {
+    const term = ev.target.value.trim().toLowerCase();
+    const match = nodes.find((n) => n.name.toLowerCase() === term) || nodes.find((n) => n.name.toLowerCase().includes(term));
+    if (match) select(match.id);
+  });
+}
+
+function showEmpty(message) {
+  document.getElementById("stats").textContent = "";
+  document.getElementById("network").replaceChildren(Object.assign(el("p", message), { id: "empty" }));
+  document.getElementById("network").style.display = "flex";
+}
+
+function el(tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text; // textContent, never innerHTML: descriptions come from the LLM
+  return node;
+}
+</script>
+</body>
+</html>

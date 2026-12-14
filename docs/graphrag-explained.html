@@ -1,0 +1,221 @@
+<title>GraphRAG Explained</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+  /* Layout: one reading column; each step = short text + its diagram, in the order you'd explain it */
+  :root {
+    --bg: #f6f7fb; --surface: #ffffff; --fg: #1b1f2a; --muted: #5b6275;
+    --line: #dde1ec; --rag: #2f6fdb; --graph: #0f9d76; --code-bg: #eef0f6;
+    --display: "Space Grotesk", system-ui, sans-serif;
+    --body: "Inter", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #11141b; --surface: #181c26; --fg: #e6e9f2; --muted: #9aa2b8;
+    --line: #2a3040; --rag: #6d9ef5; --graph: #3fc79f; --code-bg: #212635; color-scheme: dark } }
+  :root[data-theme="dark"] {
+    --bg: #11141b; --surface: #181c26; --fg: #e6e9f2; --muted: #9aa2b8;
+    --line: #2a3040; --rag: #6d9ef5; --graph: #3fc79f; --code-bg: #212635; color-scheme: dark }
+
+  body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 16px; line-height: 1.6; }
+  main { max-width: 900px; margin: 0 auto; padding-block: 40px 64px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: flex; flex-direction: column; gap: 48px; }
+  h1, h2 { font-family: var(--display); text-wrap: balance; line-height: 1.2; margin: 0; }
+  h1 { font-size: clamp(2rem, 5vw, 2.8rem); }
+  h2 { font-size: 1.5rem; }
+  p { margin: 0; max-width: 65ch; }
+  .lead { font-size: 1.1rem; color: var(--muted); }
+  section { display: flex; flex-direction: column; gap: 14px; }
+  .step { font-family: var(--mono); font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .rag { color: var(--rag); font-weight: 600; }
+  .graph { color: var(--graph); font-weight: 600; }
+  code { font-family: var(--mono); font-size: .88em; background: var(--code-bg); padding: 1px 6px; border-radius: 4px; }
+  .diagram { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; overflow-x: auto; }
+  .diagram pre { margin: 0; display: flex; justify-content: center; }
+  .compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .compare > div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .compare ul { margin: 0; padding-left: 20px; }
+  .compare h3 { margin: 0; font-family: var(--display); font-size: 1.1rem; }
+  .verdict { border-top: 3px solid var(--rag); }
+  .verdict.g { border-top-color: var(--graph); }
+  table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-family: var(--display); }
+  .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+</style>
+
+<main>
+  <header style="display:flex;flex-direction:column;gap:12px">
+    <h1>How your GraphRAG project works</h1>
+    <p class="lead">Two ways to answer a question from your documents. <span class="rag">RAG</span> finds text that <em>looks similar</em> to the question. <span class="graph">GraphRAG</span> also follows <em>connections</em> between people, teams and projects, so it can chain facts from different files.</p>
+  </header>
+
+  <section>
+    <span class="step">The big picture</span>
+    <h2>The pieces of the project</h2>
+    <p>You talk to the FastAPI server. It uses OpenAI to read and write text, Pinecone to search by meaning, and a graph file to remember who is connected to what.</p>
+    <div class="diagram"><pre class="mermaid">
+flowchart LR
+    U["You<br/>curl / Swagger /docs"] -->|HTTP| API["FastAPI app<br/>app/main.py"]
+    API --> OAI["OpenAI<br/>embeddings + chat"]
+    API --> PC[("Pinecone index<br/>graphrag-demo")]
+    API --> G[("Knowledge graph<br/>data/graph.json")]
+    PC --- NS1["namespace: chunks<br/>pieces of your documents"]
+    PC --- NS2["namespace: entities<br/>people, teams, projects"]
+    </pre></div>
+  </section>
+
+  <section>
+    <span class="step">Step 1 · Upload</span>
+    <h2>What happens when you upload a document</h2>
+    <p>The upload does two jobs at once. The top path is all that plain RAG needs. The bottom path builds the graph, and only GraphRAG uses it. That's why uploads take a few seconds: the LLM reads every chunk.</p>
+    <div class="diagram"><pre class="mermaid">
+flowchart TD
+    D["projects.md"] --> C["Split into chunks<br/>about 120 words each"]
+    C --> E1["OpenAI turns each chunk<br/>into a vector of numbers"]
+    E1 --> P1[("Pinecone: chunks")]
+    C --> X["OpenAI reads each chunk and lists<br/>entities and relationships"]
+    X --> GR[("Knowledge graph")]
+    X --> E2["OpenAI turns each entity<br/>into a vector"]
+    E2 --> P2[("Pinecone: entities")]
+    P1 -.- R1["used by RAG and GraphRAG"]
+    GR -.- R2["used by GraphRAG only"]
+    </pre></div>
+    <p>For example, from the sentence <em>"Project Atlas depends on Kestrel, a time-series database"</em>, the LLM extracts:</p>
+    <div class="diagram"><pre class="mermaid">
+flowchart LR
+    A["Project Atlas<br/>PROJECT"] -->|"depends on"| K["Kestrel<br/>TECHNOLOGY"]
+    </pre></div>
+  </section>
+
+  <section>
+    <span class="step">Step 2 · The graph</span>
+    <h2>The graph built from the three sample files</h2>
+    <p>Each file only knows part of the story. Once they're joined in a graph, you can walk from Project Atlas to Tidewater Analytics even though no single file mentions both. Colors show which file each fact came from.</p>
+    <div class="diagram"><pre class="mermaid">
+flowchart LR
+    ATLAS["Project Atlas"] -->|"depends on"| KES["Kestrel"]
+    HELIX["Helix Team"] -->|"developed"| KES
+    PRIYA["Priya Nair"] -->|"leads"| HELIX
+    PRIYA -->|"worked at"| TIDE["Tidewater Analytics"]
+    ORION["Orion Team"] -->|"built"| ATLAS
+    MARCUS["Marcus Chen"] -->|"leads"| ORION
+    MARCUS -->|"mentors"| SOFIA["Sofia Reyes"]
+    SOFIA -->|"maintains"| KES
+    ATLAS -->|"piloted with"| RHINE["Rhine Delta Water Board"]
+    ELENA["Elena Vargas"] -->|"founded"| NIMBUS["Nimbus Labs"]
+    GHF["Green Horizon Fund"] -->|"invested in"| NIMBUS
+
+    classDef proj fill:#cfe0ff,stroke:#2f6fdb,color:#10203f
+    classDef comp fill:#cdeee2,stroke:#0f9d76,color:#0b2e24
+    classDef ppl fill:#ffe2c7,stroke:#d77a1f,color:#3a1f05
+    class ATLAS,KES,RHINE proj
+    class HELIX,ORION,NIMBUS,GHF comp
+    class PRIYA,TIDE,MARCUS,SOFIA,ELENA ppl
+    </pre></div>
+    <p><span style="color:#2f6fdb;font-weight:600">Blue</span> facts came from <code>projects.md</code>, <span style="color:#0f9d76;font-weight:600">green</span> from <code>company.md</code>, <span style="color:#d77a1f;font-weight:600">orange</span> from <code>people.md</code>. This is simplified; the real graph has more nodes. See it with <code>GET /api/v1/graph/stats</code>.</p>
+  </section>
+
+  <section>
+    <span class="step">Step 3a · Ask with RAG</span>
+    <h2><span class="rag">Traditional RAG</span>: find similar text</h2>
+    <p>Question: <em>"Who leads the team that built the database Project Atlas depends on, and where did that person work before?"</em></p>
+    <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+    actor You
+    participant API as FastAPI
+    participant OAI as OpenAI
+    participant PC as Pinecone (chunks)
+    You->>API: POST /query/rag
+    API->>OAI: turn question into a vector
+    OAI-->>API: vector
+    API->>PC: give me the 3 most similar chunks
+    PC-->>API: chunks about Atlas and Kestrel
+    Note over API,PC: The chunk about Priya's old job does not look<br/>like the question, so it is NOT retrieved
+    API->>OAI: answer using only these 3 chunks
+    OAI-->>API: "Helix built Kestrel... previous job not found"
+    API-->>You: answer + sources
+    </pre></div>
+  </section>
+
+  <section>
+    <span class="step">Step 3b · Ask with GraphRAG</span>
+    <h2><span class="graph">GraphRAG</span>: find the topic, then follow connections</h2>
+    <p>Same question. Instead of searching chunks directly, it finds the <em>entities</em> the question is about and walks the graph from there.</p>
+    <div class="diagram"><pre class="mermaid">
+sequenceDiagram
+    actor You
+    participant API as FastAPI
+    participant OAI as OpenAI
+    participant PE as Pinecone (entities)
+    participant G as Knowledge graph
+    participant PC as Pinecone (chunks)
+    You->>API: POST /query/graphrag
+    API->>OAI: turn question into a vector
+    API->>PE: which entities match?
+    PE-->>API: Project Atlas, Kestrel
+    API->>G: walk 2 steps from those entities
+    G-->>API: Helix Team, Priya Nair, Tidewater Analytics<br/>+ the relationships between them
+    API->>PC: fetch the chunks those facts came from
+    PC-->>API: original text as evidence
+    API->>OAI: answer using entities + relationships + chunks
+    OAI-->>API: "Priya Nair leads Helix; she worked at Tidewater Analytics"
+    API-->>You: answer + entities + relationships + sources
+    </pre></div>
+  </section>
+
+  <section>
+    <span class="step">Step 4 · Compare</span>
+    <h2>Why the answers differ</h2>
+    <p>The path GraphRAG walks to answer the question. Each arrow is a fact from a different place:</p>
+    <div class="diagram"><pre class="mermaid">
+flowchart LR
+    Q(["Question mentions<br/>Project Atlas"]) --> A["Project Atlas"]
+    A -->|"hop 1: depends on"| K["Kestrel"]
+    K -->|"hop 2: developed by"| H["Helix Team"]
+    H -->|"led by"| P["Priya Nair"]
+    P -->|"worked at"| T["Tidewater Analytics"]
+    T --> ANS(["Answer"])
+    classDef hit fill:#cdeee2,stroke:#0f9d76,color:#0b2e24
+    class A,K,H,P,T hit
+    </pre></div>
+
+    <div class="compare">
+      <div class="verdict">
+        <h3 class="rag">RAG gets</h3>
+        <ul>
+          <li>The 3 chunks with the most similar wording</li>
+          <li>Text about Atlas and Kestrel</li>
+          <li>Often misses Priya's history, which is in another file with different words</li>
+        </ul>
+      </div>
+      <div class="verdict g">
+        <h3 class="graph">GraphRAG gets</h3>
+        <ul>
+          <li>The entities the question is about</li>
+          <li>Everything connected to them, up to 2 steps away</li>
+          <li>The relationship facts, plus the source chunks as evidence</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <span class="step">Summary</span>
+    <h2>When to use each one</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th></th><th class="rag">RAG</th><th class="graph">GraphRAG</th></tr></thead>
+        <tbody>
+          <tr><td>Finds</td><td>Similar text</td><td>Connected facts</td></tr>
+          <tr><td>Best for</td><td>"What is Project Beacon?"<br/>(answer is in one place)</td><td>"Who leads the team that built X?"<br/>(answer is spread across files)</td></tr>
+          <tr><td>Upload cost</td><td>Cheap: only embeddings</td><td>Higher: one LLM call per chunk</td></tr>
+          <tr><td>Explains itself</td><td>Shows the chunks it used</td><td>Shows the entities and relationships it followed</td></tr>
+          <tr><td>Endpoint</td><td><code>POST /api/v1/query/rag</code></td><td><code>POST /api/v1/query/graphrag</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Run both at once with <code>POST /api/v1/query/compare</code>.</p>
+  </section>
+</main>
